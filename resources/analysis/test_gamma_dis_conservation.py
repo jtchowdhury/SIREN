@@ -5,9 +5,11 @@ test_gamma_dis_conservation.py -- quick runtime check of GammaDISFromSpline.
 Injects a few CC or NC nu_e events and checks, on the live interaction records:
 
   1. it runs and produces GammaSubshower secondaries;
-  2. the hadron list plus the decay neutrinos and muons add up to the hadronic
-     system: Sum hadron<i> + invisible + muon == had_*;
-  3. the event conserves 4-momentum: lep_* + had_* == p_nu + p_target, with the
+  2. the hadron list plus the decay neutrinos, muons and the charm hadron add up to
+     the hadronic system: Sum hadron<i> + invisible + muon + charm == had_*;
+  3. the GammaSubshower secondaries add up to the hadron list (plus the electron
+     in CC nu_e), since each carries its share of its parent's 4-momentum;
+  4. the event conserves 4-momentum: lep_* + had_* == p_nu + p_target, with the
      mass of the nucleon Pythia actually used (target_pdg).
 
 LHAPDF_DATA_PATH must point to the PDF set (HERAPDF20_NLO_EIG by default).
@@ -65,17 +67,26 @@ def main():
     events, _ = GenerateEvents(inj)
     print(f"  got {len(events)} events\n")
 
-    worst_had, worst_tot, n_sub = 0.0, 0.0, 0
+    worst_had, worst_tot, worst_sub, n_sub, n_charm = 0.0, 0.0, 0.0, 0, 0
     for ie, event in enumerate(events):
         rec = next(iter(event.tree)).record
         ip = dict(rec.interaction_parameters)
-        subs = [np.array(m) for t, m in zip(rec.signature.secondary_types, rec.secondary_momenta)
-                if int(t) == GAMMASUB and m[0] > 0.0]
+        types = [int(t) for t in rec.signature.secondary_types]
+        subs = [i for i, t in enumerate(types) if t == GAMMASUB and f"sec{i}_amp" in ip]
         n_sub += len(subs)
         nhad = int(ip.get("had_count", 0))
         hsum = sum((four(ip, f"hadron{i}") for i in range(nhad)), np.zeros(4))
         had, lep, inv, mu = four(ip, "had"), four(ip, "lep"), four(ip, "invisible"), four(ip, "muon")
-        res_had = np.abs(hsum + inv + mu - had).max()
+        charm = four(ip, "charm")
+        res_had = np.abs(hsum + inv + mu + charm - had).max()
+        # the subshowers of each hadron carry its 4-momentum, so together they add up to
+        # the hadron list (plus the electron's share in CC nu_e)
+        psub = sum((np.array(rec.secondary_momenta[i], float) for i in subs), np.zeros(4))
+        if any(ip[f"sec{i}_parent"] < 0 for i in subs):
+            psub = psub - lep
+        res_sub = np.abs(psub - hsum).max()
+        worst_sub = max(worst_sub, res_sub)
+        n_charm += int(ip.get("charm_pid", 0) != 0)
         m_t = NUCLEON_MASS.get(int(ip.get("target_pdg", 0)), rec.target_mass)
         p_in = np.array(rec.primary_momentum, float) + np.array([m_t, 0.0, 0.0, 0.0])
         res_tot = np.abs(lep + had - p_in).max()
@@ -83,15 +94,17 @@ def main():
         if ie < 5:
             print(f"ev {ie}: E_nu {rec.primary_momentum[0]:9.1f}  x {ip.get('bjorken_x', 0):.3g}  "
                   f"y {ip.get('bjorken_y', 0):.3f}  hadrons {nhad:2d}  subshowers {len(subs):2d}  "
-                  f"invisible {inv[0]:.3g} GeV  muons {mu[0]:.3g} GeV  "
-                  f"residuals {res_had:.1e} / {res_tot:.1e}")
+                  f"charm {int(ip.get('charm_pid', 0))}  "
+                  f"residuals {res_had:.1e} / {res_sub:.1e} / {res_tot:.1e}")
 
-    print(f"\nsubshowers produced                : {n_sub}")
-    print(f"worst |Sum hadrons + invisible + muon - had| : {worst_had:.2e} GeV")
-    print(f"worst |lep + had - (nu + target)|     : {worst_tot:.2e} GeV")
+    print(f"\nsubshowers produced                              : {n_sub}")
+    print(f"events with a charm hadron                       : {n_charm}")
+    print(f"worst |Sum hadrons + invisible + muon + charm - had| : {worst_had:.2e} GeV")
+    print(f"worst |Sum subshowers - Sum hadrons|             : {worst_sub:.2e} GeV")
+    print(f"worst |lep + had - (nu + target)|                : {worst_tot:.2e} GeV")
     if n_sub == 0:
         print("PROBLEM: no GammaSubshower secondaries")
-    elif max(worst_had, worst_tot) > 1e-6 * args.emax:
+    elif max(worst_had, worst_sub, worst_tot) > 1e-6 * args.emax:
         print("PROBLEM: 4-momentum not conserved")
     else:
         print("OK")

@@ -15,10 +15,11 @@ For the reverse check: --phys-index 1 --test-index 2 --suffix _rev.
 
 Stored per event: E_nu, p_nu, target_mass, bjorken x, y, weight (NaN if none).
 GammaDIS samples additionally store the target nucleon (target_pdg), the lepton,
-hadronic-system and invisible (decay neutrino) 4-momenta, every
+hadronic-system, invisible (decay neutrino), muon and charm hadron 4-momenta, every
 hadron (pid + 4-momentum), every real subshower (amplitude, alpha, beta,
-parent index), and the cross section from the GammaDIS override and from plain
-DISFromSpline at the same kinematics (reweighting check E2).
+parent index, read from the sec<i>_* interaction parameters), and the cross section
+from the GammaDIS override and from plain DISFromSpline at the same kinematics
+(reweighting check E2).
 
 Usage (compute node; ~1e4 events per sample is a short batch job):
     export SIREN_ROOT=$HOME/SIREN
@@ -86,7 +87,8 @@ def four(ip, prefix):
 def extract(events, gamma, weighter=None, gamma_xs=None, dis_ref=None):
     c = {k: [] for k in ("E_nu", "p_nu", "target_mass", "x", "y", "weight")}
     if gamma:
-        for k in ("lep", "blob", "invisible", "muon", "target_pdg", "had_n", "had_pid", "had_p", "had_ekin",
+        for k in ("lep", "blob", "invisible", "muon", "charm", "charm_pid", "target_pdg",
+                  "had_n", "had_pid", "had_p", "had_ekin",
                   "sub_n", "sub_amp",
                   "sub_alpha", "sub_beta", "sub_parent", "xs_override", "xs_base"):
             c[k] = []
@@ -117,11 +119,13 @@ def extract(events, gamma, weighter=None, gamma_xs=None, dis_ref=None):
             n += 1
         c["had_n"].append(n)
 
+        c["charm"].append(four(ip, "charm"))
+        c["charm_pid"].append(ip.get("charm_pid", 0.0))
         k = 0
-        for t, m in zip(rec.signature.secondary_types, rec.secondary_momenta):
-            if int(t) == GAMMASUB and m[0] > 0.0:      # skip padding (amplitude 0)
-                c["sub_amp"].append(m[0]); c["sub_alpha"].append(m[1])
-                c["sub_beta"].append(m[2]); c["sub_parent"].append(int(round(m[3])))
+        for i, t in enumerate(rec.signature.secondary_types):
+            if int(t) == GAMMASUB and f"sec{i}_amp" in ip:      # padding has no sec<i>_* keys
+                c["sub_amp"].append(ip[f"sec{i}_amp"]); c["sub_alpha"].append(ip[f"sec{i}_alpha"])
+                c["sub_beta"].append(ip[f"sec{i}_beta"]); c["sub_parent"].append(int(round(ip[f"sec{i}_parent"])))
                 k += 1
         c["sub_n"].append(k)
 

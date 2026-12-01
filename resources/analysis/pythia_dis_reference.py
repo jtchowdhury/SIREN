@@ -29,6 +29,8 @@ except ImportError:
 PDF_SET = "LHAPDF6:HERAPDF20_NLO_EIG"
 M_ISO = 0.9389187                       # isoscalar nucleon mass, as in SIREN
 NEUTRINOS = (12, 14, 16)
+# charm hadrons GammaDISFromSpline returns as a real particle (the leading one only)
+REAL_CHARM = (421, -421, 411, -411, 431, -431, 4122)
 
 
 def make_pythia(E_nu, beam, target, cc, pdf_set=PDF_SET, q2min=1.0, seed=1):
@@ -40,7 +42,7 @@ def make_pythia(E_nu, beam, target, cc, pdf_set=PDF_SET, q2min=1.0, seed=1):
         "PartonLevel:MPI = off", "PhaseSpace:mHatMin = 0.0", f"PhaseSpace:Q2Min = {q2min}",
         # keeps the scattered lepton's kinematics when the initial-state shower recoils
         "SpaceShower:dipoleRecoil = on",
-        "ParticleDecays:limitTau0 = on", "ParticleDecays:tau0Max = 10.0",
+        "ParticleDecays:limitTau0 = on", "ParticleDecays:tau0Max = 0.001",
         "111:mayDecay = off", "15:mayDecay = off",
         "Random:setSeed = on", f"Random:seed = {seed}",
         "Print:quiet = on", "Next:numberCount = 0",
@@ -60,8 +62,8 @@ def events(E_nu, n, beam=12, cc=True, pdf_set=PDF_SET, q2min=1.0, seed=1):
     """Yield (lepton 4-momentum, [(pid, E, px, py, pz, E_kin)] of the hadrons,
     4-momentum of the rest of the hadronic system) for n events, protons and
     neutrons in the ratio 10:8. Same selection as GammaDISFromSpline: the lepton is
-    the hard-process one followed to its final copy, decay neutrinos and muons are
-    not in the hadron list but are in the rest."""
+    the hard-process one followed to its final copy; decay neutrinos, muons and the
+    leading charm hadron are not in the hadron list but are in the rest."""
     lep_id = beam - 1 if (cc and beam > 0) else (beam + 1 if cc else beam)
     n_p = int(round(n * 10 / 18))
     for target, nt in ((2212, n_p), (2112, n - n_p)):
@@ -82,12 +84,16 @@ def events(E_nu, n, beam=12, cc=True, pdf_set=PDF_SET, q2min=1.0, seed=1):
                     break
             if i_lep < 0:
                 continue
+            i_charm = -1
+            for i in range(ev.size()):
+                if ev[i].isFinal() and ev[i].id() in REAL_CHARM and (i_charm < 0 or ev[i].e() > ev[i_charm].e()):
+                    i_charm = i
             had, rest = [], np.zeros(4)
             for i in range(ev.size()):
                 if not ev[i].isFinal() or i == i_lep:
                     continue
                 p = ev[i]
-                if abs(p.id()) in NEUTRINOS or abs(p.id()) == 13:
+                if i == i_charm or abs(p.id()) in NEUTRINOS or abs(p.id()) == 13:
                     rest += [p.e(), p.px(), p.py(), p.pz()]
                     continue
                 had.append((p.id(), p.e(), p.px(), p.py(), p.pz(), max(p.e() - p.m(), 0.0)))

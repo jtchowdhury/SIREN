@@ -12,8 +12,9 @@ neutrino (kept as a real, unshowered track), so there is no electron subshower.
                                 L2/KS vs E_had)
 
 Stored per event: E_nu, x, y, lepton 4-mom (lep), blob 4-mom (blob = had_*),
-every final-state hadron (had_pid, had_p) and every real subshower (sub_amp,
-sub_alpha, sub_beta, sub_parent; parent -1 = the electron, CC only).
+every final-state hadron (had_pid, had_p), the charm hadron kept as a real particle
+(charm, charm_pid) and every real subshower (sub_amp, sub_alpha, sub_beta,
+sub_parent; parent -1 = the electron, CC only).
 
 Usage (compute node):
     export SIREN_ROOT=$HOME/SIREN
@@ -45,8 +46,9 @@ def load_xs(channel):
 
 
 def extract(events, channel):
-    c = {k: [] for k in ("E_nu", "x", "y", "lep", "blob", "muon", "had_n", "had_pid", "had_p",
-                         "had_ekin", "sub_n", "sub_amp", "sub_alpha", "sub_beta", "sub_parent")}
+    c = {k: [] for k in ("E_nu", "x", "y", "lep", "blob", "muon", "charm", "charm_pid", "had_n",
+                         "had_pid", "had_p", "had_ekin", "sub_n", "sub_amp", "sub_alpha",
+                         "sub_beta", "sub_parent")}
     for i, ev in enumerate(events):
         rec = next(iter(ev.tree)).record
         ip = dict(rec.interaction_parameters)
@@ -54,13 +56,15 @@ def extract(events, channel):
         if i == 0:   # one-line sanity check of the signature
             real = [t for t in types if t != GAMMASUB]
             print(f"  {channel}: real (non-subshower) secondaries = {real}  "
-                  f"(expect [] for CC nu_e, [{int(NUE)}] for NC)")
+                  f"(expect [] for CC nu_e, [{int(NUE)}] for NC, plus a charm hadron in some events)")
         c["E_nu"].append(rec.primary_momentum[0])
         c["x"].append(ip.get("bjorken_x", np.nan))
         c["y"].append(ip.get("bjorken_y", np.nan))
         c["lep"].append(four(ip, "lep"))
         c["blob"].append(four(ip, "had"))
         c["muon"].append(four(ip, "muon"))
+        c["charm"].append(four(ip, "charm"))
+        c["charm_pid"].append(ip.get("charm_pid", 0.0))
         n = 0
         while f"hadron{n}_E" in ip:
             c["had_pid"].append(int(ip[f"hadron{n}_pid"]))
@@ -69,10 +73,10 @@ def extract(events, channel):
             n += 1
         c["had_n"].append(n)
         k = 0
-        for t, m in zip(types, rec.secondary_momenta):
-            if t == GAMMASUB and m[0] > 0.0:          # skip padding (amplitude 0)
-                c["sub_amp"].append(m[0]); c["sub_alpha"].append(m[1])
-                c["sub_beta"].append(m[2]); c["sub_parent"].append(int(round(m[3])))
+        for j, t in enumerate(types):
+            if t == GAMMASUB and f"sec{j}_amp" in ip:      # padding has no sec<j>_* keys
+                c["sub_amp"].append(ip[f"sec{j}_amp"]); c["sub_alpha"].append(ip[f"sec{j}_alpha"])
+                c["sub_beta"].append(ip[f"sec{j}_beta"]); c["sub_parent"].append(int(round(ip[f"sec{j}_parent"])))
                 k += 1
         c["sub_n"].append(k)
         if channel == "nc" and k and min(c["sub_parent"][-k:]) < 0:

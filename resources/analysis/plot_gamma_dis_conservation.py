@@ -2,14 +2,17 @@
 """
 plot_gamma_dis_conservation.py -- section B: is 4-momentum conserved per event?
 
-  B1  total event:  | p_nu + p_target - (Sum p_hadrons + p_invisible + p_muon + p_lepton) | / E_nu   vs E_nu
-  B2  diagnostic:   | Sum p_hadrons + p_invisible + p_muon - p_had | / E_had                     vs E_had
+  B1  total event:  | p_nu + p_target - (Sum p_hadrons + p_invisible + p_muon + p_charm + p_lepton) | / E_nu   vs E_nu
+  B2  diagnostic:   | Sum p_hadrons + p_invisible + p_muon + p_charm - p_had | / E_had                     vs E_had
 
-p_target uses the mass of the nucleon Pythia actually used (target_pdg); p_invisible and
-p_muon are the sums of the decay neutrinos and decay muons, which are not in the hadron list.
+p_target uses the mass of the nucleon Pythia actually used (target_pdg); p_invisible,
+p_muon and p_charm are the decay neutrinos, decay muons and the charm hadron kept as a
+real particle, none of which is in the hadron list.
 
 One marker colour per component (E, px, py, pz). Values at exact zero are drawn
-at the floor 1e-17 so they stay on the log axis. Uses every *_gamma.npz sample.
+at the floor 1e-17 so they stay on the log axis. Uses the spread-energy GammaDIS
+samples (range_gamma*, reweight_gamma*); the fixed-energy samples are left out so
+that no energy is over-represented.
 
 Usage:
     python plot_gamma_dis_conservation.py --samples output/gamma_dis_samples \
@@ -60,9 +63,10 @@ def main():
     args = ap.parse_args()
 
     E_nu, R1, E_had, R2 = [], [], [], []
-    files = sorted(glob.glob(os.path.join(args.samples, "*_gamma.npz")))
+    files = sorted(f for f in glob.glob(os.path.join(args.samples, "*_gamma*.npz"))
+                   if os.path.basename(f).startswith(("range_", "reweight_")))
     if not files:
-        raise SystemExit(f"no *_gamma.npz in {args.samples}")
+        raise SystemExit(f"no range_gamma*.npz / reweight_gamma*.npz in {args.samples}")
     for f in files:
         s = G.load_sample(f)
         H = hadron_sums(s)
@@ -70,6 +74,8 @@ def main():
             H = H + s["invisible"]
         if "muon" in s:
             H = H + s["muon"]
+        if "charm" in s:
+            H = H + s["charm"]
         mass = s["target_mass"].copy()
         if "target_pdg" in s:
             for pdg, m in NUCLEON_MASS.items():
@@ -85,13 +91,13 @@ def main():
 
     fig, ax = plt.subplots(figsize=(8.2, 6.2))
     draw(ax, E_nu, R1, r"Neutrino Energy  $E_\nu$  [GeV]",
-         r"$|p_\nu + p_\mathrm{target} - (\sum p_\mathrm{had} + p_\mathrm{inv} + p_\mu + p_\ell)|\,/\,E_\nu$",
+         r"$|p_\nu + p_\mathrm{target} - (\sum p_\mathrm{had} + p_\mathrm{inv} + p_\mu + p_c + p_\ell)|\,/\,E_\nu$",
          "Event 4-Momentum Conservation")
     G.savefig(fig, args.outdir, "conservation_total_vs_Enu.png"); plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(8.2, 6.2))
     draw(ax, E_had, R2, r"Hadronic Energy  $E_\mathrm{had}$  [GeV]",
-         r"$|\sum p_\mathrm{had} + p_\mathrm{inv} + p_\mu - p_\mathrm{X}|\,/\,E_\mathrm{had}$",
+         r"$|\sum p_\mathrm{had} + p_\mathrm{inv} + p_\mu + p_c - p_\mathrm{X}|\,/\,E_\mathrm{had}$",
          "Hadron List vs Hadronic System")
     G.savefig(fig, args.outdir, "conservation_hadrons_vs_Ehad.png"); plt.close(fig)
 
