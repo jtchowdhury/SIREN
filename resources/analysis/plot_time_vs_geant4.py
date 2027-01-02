@@ -50,9 +50,23 @@ def elapsed_seconds(s):
 
 def g4_job_times(since):
     """{(name, E): seconds} of the latest COMPLETED g4_<name>_E<E> job per point"""
-    out = subprocess.run(["sacct", "-X", "-n", "-P", "-S", since,
-                          "--format=JobName%40,Elapsed,State,End"],
-                         capture_output=True, text=True, check=True).stdout
+    # the cluster limits how long a period one sacct query may cover, so ask in pieces
+    import datetime as dt
+    start = dt.date.fromisoformat(since)
+    today = dt.date.today() + dt.timedelta(days=1)
+    out, step = "", 30
+    while start < today:
+        end = min(start + dt.timedelta(days=step), today)
+        res = subprocess.run(["sacct", "-X", "-n", "-P", "-S", start.isoformat(),
+                              "-E", end.isoformat(), "--format=JobName,Elapsed,State,End"],
+                             capture_output=True, text=True)
+        if res.returncode != 0:
+            if "Too wide" in res.stderr and step > 1:
+                step = max(1, step // 2)
+                continue
+            raise SystemExit(f"sacct failed for {start} to {end}: {res.stderr.strip()}")
+        out += res.stdout
+        start = end
     times = {}
     for line in out.splitlines():
         parts = line.split("|")
